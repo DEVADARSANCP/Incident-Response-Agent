@@ -1,0 +1,14 @@
+# Veldra Incident Response Agent - Python 3.10+
+# Install with:  pip install -r requirements.txt
+
+# MCP server (FastMCP) and client (stdio)
+mcp==1.26.0
+# Gemini API client (Gemini is called through its OpenAI-compatible endpoint)
+openai==3.69.0
+# Loads GEMINI_API_KEY from .env
+python-dotenv==1.2.4
+# Strict tool arguments
+pydantic==2.14.4
+
+# Tests (python -m pytest)
+pytest==9.2.0
