@@ -2,7 +2,9 @@
 import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from openai import RateLimitError
 
 from agent import config, core, intent, llm
 from agent.mcp_client import OpsClient
@@ -115,3 +117,29 @@ def test_unreadable_intent_answer_means_no(monkeypatch):
     broken = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="maybe"))])
     monkeypatch.setattr(llm, "chat", lambda *a, **k: broken)
     assert intent.change_requested([{"role": "user", "content": "Fix it"}]) is False
+
+
+def test_wait_follows_what_gemini_asks():
+    def error(body):
+        request = httpx.Request("POST", "https://example.test")
+        return RateLimitError("Error code: 429", response=httpx.Response(429, text=body, request=request), body=None)
+
+    assert llm._wait_seconds(error("Please retry in 12.5s."), 0) == 13.5
+    assert llm._wait_seconds(error("Please retry in 2h57m35.7s."), 0) > 10_000      # daily quota: far over RETRY_FOR
+    assert [llm._wait_seconds(error("busy"), n) for n in range(5)] == [2, 4, 8, 16, 16]
+
+
+def test_daily_quota_fails_at_once(monkeypatch):
+    calls = []
+
+    def create(**_):
+        calls.append(1)
+        request = httpx.Request("POST", "https://example.test")
+        raise RateLimitError("Error code: 429", body=None, response=httpx.Response(
+            429, text="GenerateRequestsPerDay. Please retry in 2h57m35.7s.", request=request))
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(llm, "get_client", lambda: client)
+    with pytest.raises(RateLimitError):
+        llm.chat([{"role": "user", "content": "hi"}])
+    assert len(calls) == 1

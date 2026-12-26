@@ -14,10 +14,19 @@ def get_client() -> OpenAI:
                   timeout=config.CALL_TIMEOUT)
 
 
+def _error_text(error: Exception) -> str:
+    """Gemini's explanation is only in the response body: str(error) just says "Error code: 429"."""
+    response = getattr(error, "response", None)
+    return f"{error} {response.text if response is not None else ''}"
+
+
 def _wait_seconds(error: Exception, attempt: int) -> float:
-    """Gemini's rate-limit errors often say "retry in 12.3s"; otherwise back off 2, 4, 8, 16 seconds."""
-    match = re.search(r"retry in ([\d.]+)\s*s", str(error), flags=re.IGNORECASE)
-    return min(float(match.group(1)) + 1.0 if match else 2.0 ** min(attempt + 1, 4), 65.0)
+    """As long as Gemini asks ("retry in 12.3s", or "2h57m35s" when the daily quota is gone); otherwise 2, 4, 8, 16 s."""
+    match = re.search(r"retry in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)s", _error_text(error), flags=re.IGNORECASE)
+    if not match:
+        return 2.0 ** min(attempt + 1, 4)
+    hours, minutes, seconds = (float(part or 0) for part in match.groups())
+    return hours * 3600 + minutes * 60 + seconds + 1.0
 
 
 def chat(messages: list, tools: list | None = None, on_retry=None, **options):
