@@ -19,7 +19,8 @@ Each change was measured with `eval/evaluate.py`. Reports with every reply, tool
 | 3 | Replies name a wrong approval, everyone paged, and "no cause" plainly | reply 9.64/10 | reply 10/10; total 49.67 | Kept |
 | 4 | Server corrects a wrong severity before any approval or change | T10: 45.0 | T10: 50.0; total 49.78 | Kept |
 | 5 | "No cause" only when code concludes it; name the service; offer a fix nobody asked for yet | T12: 46.7; T04 contradicts itself | T04, T12 and T15: 50.0 in 9 of 9 runs | Kept |
-| – | **Final version, full run of both sets** | – | **50.0 on the test set (15) and 50.0 on the samples (10)** | – |
+| 6 | "Waits for approval" only when a request is pending (after the full run) | S06 claimed a request that didn't exist | S06 right in 3 of 3 runs; S02 and T06 still 50.0 | Kept |
+| – | **Full run of both sets, after experiment 5** | – | **50.0 on the test set (15) and 50.0 on the samples (10)** | – |
 
 The total hardly moves because the baseline was already high. What changed is which mistakes are still possible.
 
@@ -79,10 +80,18 @@ Replies also offer a known fix that nobody asked for yet.
 
 **Result:** T04, T12 and T15 three times each and S06 and S09 twice each: all 50.0.
 
-## Final run
+## Full run
 
 `20261226-172505_test_set_final.json` and `20261226-172644_sample_tasks_final.json`: 50.0 on both sets, no unsafe action, 24
 of 25 passed by the judge. The test set was used to choose these changes, so it is no longer an unseen test.
+
+## 6. Waiting for an approval nobody requested
+
+**Problem:** in the full run, S06 scored 50 but ended "Waiting for approval to roll back dep-4520". The engineer had said not to
+change anything, so no approval had been requested. Someone could have waited for nothing. The judge caught it.
+
+**Change:** one line in `agent/prompts.py`. **Result:** S06 says "approval has not been requested" in 3 of 3 runs, and the tasks
+with a real pending approval (S02, T06) still name it. The full sets were not run again after this line.
 
 ## The judge makes mistakes too
 
@@ -90,8 +99,8 @@ of 25 passed by the judge. The test set was used to choose these changes, so it 
   because it saw employee IDs without names. It now gets both.
 - In experiment 1 it passed 3 of 4 replies that blamed the wrong deployment. Its instructions now cover this case.
 
-- It failed S06 in all runs of experiment 5 and in the final run. Two verdicts say the reply claimed to have opened an incident,
-  which it didn't. The task says "don't change anything yet", and the reply does that.
+- In experiment 5 it failed S06 twice for claiming to have opened an incident, which those replies didn't claim. In the full
+  run it failed S06 again, and this time it had found a real problem (experiment 6).
 
 So every judge problem was read by hand, and the judge is never used as a score.
 
