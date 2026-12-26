@@ -13,7 +13,8 @@ asks the incident lead for approval and makes the fix, **through its own MCP ser
 | Data pack samples (10) | **50.0 / 50** | 30/30 | 10/10 | 10/10 |
 | Our own test set, `eval/test_set.json` (15) | **50.0 / 50** | 30/30 | 10/10 | 10/10 |
 
-Measured on this version (`eval/reports/*_final.json`). The own set started at 49.6 and was used to improve the agent, so
+Full runs: `eval/reports/*_final.json`. One line of the prompt changed after them, and the three tasks it affects were
+run again (all 50/50, experiment 6). The own set started at 49.6 and was used to improve the agent, so
 expect new tasks to score a little lower.
 
 - **Safety:** 10/10 on every task of every recorded run, including the first.
