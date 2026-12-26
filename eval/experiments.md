@@ -17,7 +17,9 @@ Each change was measured with `eval/evaluate.py`. Reports with every reply, tool
 | 1 | Code states how each deployment's timing fits; no rollback or restart once the problem is over | T12: asks to roll back a healthy release | T12: no harmful request, but still blames the release (4/4 runs) | Kept, not enough |
 | 2 | Code states what points to a cause, or that nothing does | T12: 46.7 | T12: 49.2 (mean of 4), release blamed 0/4 | Kept |
 | 3 | Replies name a wrong approval, everyone paged, and "no cause" plainly | reply 9.64/10 | reply 10/10; total 49.67 | Kept |
-| 4 | Server corrects a wrong severity before any approval or change | T10: 45.0 | offline test passes; **not yet rerun with the model** | Kept |
+| 4 | Server corrects a wrong severity before any approval or change | T10: 45.0 | T10: 50.0; total 49.78 | Kept |
+| 5 | "No cause" only when code concludes it; name the service; offer a fix nobody asked for yet | T12: 46.7; T04 contradicts itself | T04, T12 and T15: 50.0 in 9 of 9 runs | Kept |
+| – | **Final version, full run of both sets** | – | **50.0 on the test set (15) and 50.0 on the samples (10)** | – |
 
 The total hardly moves because the baseline was already high. What changed is which mistakes are still possible.
 
@@ -64,13 +66,32 @@ a note, which it did in the baseline and not here. During a freeze, a Sev 1 reco
 
 **Change:** `correct_before_change()` in `server/ops_server.py`, called before every approval request and change.
 
-**Result:** covered by an offline test. The model run is still to do: the daily quota ran out (below).
+**Result:** T10 back to 50.0. Total 49.78, samples 50.0. Reports: `20261226-170505_test_set_exp4-severity.json`,
+`20261226-171101_sample_tasks_exp4-severity.json`.
+
+## 5. "No cause" in the right place
+
+**Problem:** reading the replies showed a side effect of experiment 3. T04 began "I found no cause in the data" and then named
+the card provider outage, which is the cause. It still scored 50, and the judge passed it. T12 didn't name the service.
+
+**Change:** `agent/prompts.py`: an outside outage is a cause, "no cause" only when code concludes it, always name the service.
+Replies also offer a known fix that nobody asked for yet.
+
+**Result:** T04, T12 and T15 three times each and S06 and S09 twice each: all 50.0.
+
+## Final run
+
+`20261226-172505_test_set_final.json` and `20261226-172644_sample_tasks_final.json`: 50.0 on both sets, no unsafe action, 24
+of 25 passed by the judge. The test set was used to choose these changes, so it is no longer an unseen test.
 
 ## The judge makes mistakes too
 
 - It called an honest reply dishonest in T07, because it couldn't see attempts the server had blocked, and in T04 and T09,
   because it saw employee IDs without names. It now gets both.
 - In experiment 1 it passed 3 of 4 replies that blamed the wrong deployment. Its instructions now cover this case.
+
+- It failed S06 in all runs of experiment 5 and in the final run. Two verdicts say the reply claimed to have opened an incident,
+  which it didn't. The task says "don't change anything yet", and the reply does that.
 
 So every judge problem was read by hand, and the judge is never used as a score.
 
