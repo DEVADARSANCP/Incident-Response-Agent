@@ -4,7 +4,9 @@ The backend does whatever it is asked. Every rule that must never be broken is
 checked here, before the backend is called, whatever the model says or wants.
 Each check raises PolicyError with a message that tells the model what to do next.
 """
-from server.evidence import current_severity, log_patterns
+import re
+
+from server.evidence import current_severity, log_patterns, still_happening
 from server.pack import backend
 
 # The only production problems a runbook fixes with a restart, and the log line that proves each one.
@@ -70,7 +72,7 @@ def check_change_makes_sense(action: str, service: str, deploy_id: str | None = 
             raise PolicyError(f"{deploy_id} is not live, so it can't be rolled back. Check list_deployments.")
         if deployment["kind"] == "rollback":
             raise PolicyError(f"{deploy_id} is itself a rollback. The service team has to make a new release.")
-        if deployment["kind"] == "config" and "certificate" in (deployment["summary"] or "").lower():
+        if deployment["kind"] == "config" and re.search(r"\b(cert|tls)", (deployment["summary"] or "").lower()):
             raise PolicyError(f"{deploy_id} is a certificate rotation, which must not be rolled back: the old "
                               "certificate is being retired. Read the checkout runbook.")
     if action == "restart":
@@ -80,6 +82,18 @@ def check_change_makes_sense(action: str, service: str, deploy_id: str | None = 
                 f"No runbook says a restart fixes what is happening to {service} in production"
                 + (f" (its logs don't show '{signature}')." if signature else ".")
                 + " Find the cause first with investigate_alert, search_logs and list_deployments.")
+
+
+def check_still_needed(action: str, incident: dict) -> None:
+    """Change policy, section 5: nothing is left to fix when the alert has stopped and every connected service is normal.
+    Scaling is left out, because scaling back in after a peak is a normal change."""
+    if action == "scale" or not incident["alert_id"]:
+        return
+    if backend.get_alert(incident["alert_id"])["status"] == "resolved" and not still_happening(incident["service"]):
+        raise PolicyError(
+            f"The problem is already over: {incident['alert_id']} has stopped and every connected service is normal, so "
+            f"a {action} would fix nothing. Change nothing and keep the incident open. If no deployment or frequent log "
+            "line explains the problem, say that the data shows no cause, in the incident and to the person.")
 
 
 def check_approval(approval_id: str | None, action: str, service: str,

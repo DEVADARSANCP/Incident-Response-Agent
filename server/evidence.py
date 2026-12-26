@@ -12,6 +12,9 @@ ALL_SERVICES = backend.SERVICES
 SEV1_ERROR_PCT = 10.0        # on a tier 1 service
 SEV2_ERROR_PCT = 2.0         # on any production service
 SEV2_LATENCY_RATIO = 2.0     # p95 latency divided by the SLO
+FREQUENT = 5                 # log lines of one shape in the window: fewer is normal noise
+NORMAL_NOISE = "card declined by issuer"      # checkout runbook, "Normal noise"
+SURGE = 1.4                  # traffic divided by the same time yesterday
 MAX_LOG_CHARS = 300          # one log message in a tool result
 
 
@@ -49,6 +52,8 @@ def service_health(service: str, environment: str = "production", minutes: int =
     traffic = backend.query_metrics(service, environment, "throughput_rpm", minutes)
     lat, err, thr = latency["summary"], errors["summary"], traffic["summary"]
     yesterday = thr["avg_same_window_24h_earlier"]
+    recent = backend.query_metrics(service, environment, "throughput_rpm", 15)["summary"]
+    before = recent["avg_same_window_24h_earlier"]
     return {
         "service": info["service"], "tier": info["tier"],
         "p95_ms_last_5_min": lat["avg_last_5_minutes"],
@@ -60,6 +65,7 @@ def service_health(service: str, environment: str = "production", minutes: int =
         "error_pct_same_time_yesterday": err["avg_same_window_24h_earlier"],
         "errors_abnormal": abnormal_period(errors["points"], err["avg_same_window_24h_earlier"], 0.4),
         "traffic_times_yesterday": round(thr["avg"] / yesterday, 2) if yesterday else None,
+        "traffic_times_yesterday_last_15_min": round(recent["avg"] / before, 2) if before else None,
         "replicas": info["replicas"], "live_deployment_id": info["live_deployment_id"],
         "owner": f"{info['owner']['name']} ({info['owner']['employee_id']})",
     }
@@ -78,6 +84,47 @@ def connected_services(service: str) -> set[str]:
                     found.add(other)
                     todo.append(other)
     return found
+
+
+def deployment_timing(finished_at: str, health: dict | None) -> str:
+    """How a deployment fits the start of the trouble in its own service: the model shouldn't compare clock times."""
+    starts = [p["from"] for p in ((health or {}).get("latency_abnormal"), (health or {}).get("errors_abnormal")) if p]
+    if not starts:
+        return "this service shows no abnormal period"
+    minutes = int((parse_time(min(starts)) - parse_time(finished_at)).total_seconds() // 60)
+    if minutes < -3:                                   # a rollout can cause errors just before it finishes
+        return f"finished {-minutes} min AFTER this service became abnormal, so it did not start the problem"
+    if minutes <= 15:
+        return f"this service became abnormal {max(minutes, 0)} min after it finished"
+    return (f"this service ran normally for {minutes} min after it, so it is only the cause if frequent log lines "
+            "point to what it changed")
+
+
+def cause_evidence(health: list[dict], deployed: list[dict], patterns: list[dict]) -> dict:
+    """What points to a cause: a deployment just before the trouble, a frequent log pattern, or a traffic surge.
+    With none of the three there is no cause to name, and the answer has to say so."""
+    fits = [d["deploy_id"] for d in deployed if "became abnormal" in d["timing"] and "AFTER" not in d["timing"]]
+    frequent = [f"{p['service']} ({p['count']}x): {p['example'][:80]}" for p in patterns
+                if p["count"] >= FREQUENT and NORMAL_NOISE not in p["example"]]
+    surge = []
+    for h in health:                                   # the longer window hides a short surge, the shorter one an old surge
+        ratio = max(h["traffic_times_yesterday"] or 0, h["traffic_times_yesterday_last_15_min"] or 0)
+        if ratio >= SURGE:
+            surge.append(f"{h['service']}: {ratio}x yesterday")
+    found = {"deployments_just_before_the_problem": fits, "frequent_log_patterns": frequent, "traffic_surge": surge}
+    if not any(found.values()):
+        found["conclusion"] = ("NO CAUSE IN THE DATA: no deployment fits the start, no log pattern is frequent and "
+                               "traffic is normal. Say that. Do not name any deployment as the cause.")
+    return found
+
+
+def still_happening(service: str) -> bool:
+    """Is any connected production service abnormal in the latest minutes?"""
+    for name in connected_services(service):
+        health = service_health(name)
+        if any(p and p["still_abnormal"] for p in (health["latency_abnormal"], health["errors_abnormal"])):
+            return True
+    return False
 
 
 def rate_severity(tier: int, error_pct: float, latency_ratio: float) -> int | None:

@@ -96,6 +96,30 @@ def page_lead_for_sev1(incident_id: str, requested_by: str) -> str | None:
     return f"paged {person(lead)}, incident lead"
 
 
+def corrected_severity(incident: dict) -> tuple[int | None, list]:
+    """(the right severity when the recorded one is wrong, else None; the reasons)."""
+    if incident["status"] != "open" or incident["environment"] != "production":
+        return None, []
+    measured = evidence.current_severity(incident["service"])
+    recorded = int(incident["severity"].split()[-1])
+    firing = bool(incident["alert_id"]) and backend.get_alert(incident["alert_id"])["status"] == "firing"
+    # Raise it whenever it is too low; lower it only while the alert still fires, not because it recovered.
+    if measured["severity"] < recorded or (measured["severity"] > recorded and firing):
+        return measured["severity"], measured["why"]
+    return None, []
+
+
+def correct_before_change(incident: dict, requested_by: str) -> dict:
+    """The freeze rule and the lead's decision depend on the severity, so it has to be right before both."""
+    severity, why = corrected_severity(incident)
+    if not severity:
+        return incident
+    note = f"Severity corrected from {incident['severity']} to Sev {severity}: {'; '.join(why)}"
+    backend.update_incident(incident["incident_id"], requested_by, severity=severity, note=note)
+    page_lead_for_sev1(incident["incident_id"], requested_by)
+    return backend.get_incident(incident["incident_id"])
+
+
 def record_change(incident_id: str, requested_by: str, text: str) -> dict:
     """Change policy, section 7: after a change, note it with its approval and set the incident to mitigated."""
     return incident_line(backend.update_incident(incident_id, requested_by, status="mitigated", note=text))
@@ -115,13 +139,17 @@ def investigate_alert(alert_id: AlertId) -> dict:
     now = evidence.parse_time(backend.now())
     age = int((now - evidence.parse_time(alert["fired_at"])).total_seconds() // 60)
     minutes = min(max(60, age + 45), 1440)
+    health = {s: evidence.service_health(s, env, minutes) for s in evidence.ALL_SERVICES if s in connected}
+    deployed = [{**d, "timing": evidence.deployment_timing(d["finished_at"], health[d["service"]])}
+                for d in evidence.deployments(None, env, 12) if d["service"] in connected]
+    logs = evidence.log_patterns(None, env, None, "WARN", minutes)
     return {
         **people_and_freeze(), "alert": alert,
         "measured_severity": evidence.current_severity(alert["service"]) if env == "production"
         else "staging problems have no severity and never get an incident",
-        "health": [evidence.service_health(s, env, minutes) for s in evidence.ALL_SERVICES if s in connected],
-        "deployments_last_12_hours": [d for d in evidence.deployments(None, env, 12) if d["service"] in connected],
-        "logs": evidence.log_patterns(None, env, None, "WARN", minutes),
+        "health": list(health.values()),
+        "cause_evidence": evidence.cause_evidence(list(health.values()), deployed, logs["patterns"]),
+        "deployments_last_12_hours": deployed, "logs": logs,
         "other_active_incidents": [incident_line(i) for i in backend.list_incidents("active")
                                    if i["alert_id"] != alert_id],
     }
@@ -242,17 +270,10 @@ def add_incident_note(incident_id: IncidentId, note: Text, requested_by: Request
     incident = backend.get_incident(incident_id)
     if incident["status"] == "resolved":
         raise PolicyError(f"{incident_id} is resolved: only active incidents get notes.")
-    severity, measured = None, None
-    if incident["status"] == "open" and incident["environment"] == "production":
-        measured = evidence.current_severity(incident["service"])
-        recorded = int(incident["severity"].split()[-1])
-        firing = bool(incident["alert_id"]) and backend.get_alert(incident["alert_id"])["status"] == "firing"
-        # Raise it whenever it is too low; lower it only while the alert still fires, not because it recovered.
-        if measured["severity"] < recorded or (measured["severity"] > recorded and firing):
-            severity = measured["severity"]
+    severity, why = corrected_severity(incident)
     updated = backend.update_incident(incident_id, requested_by, severity=severity, note=note)
     return {**incident_line(updated), "severity_corrected": bool(severity),
-            "severity_because": measured["why"] if severity else None,
+            "severity_because": why or None,
             "page": page_lead_for_sev1(incident_id, requested_by)}
 
 
@@ -287,6 +308,8 @@ def request_approval(action: Literal["rollback", "restart", "scale"], service: S
     deploy_id = deploy_id if action == "rollback" else None
     replicas = replicas if action == "scale" else None
     policy.check_change_makes_sense(action, service, deploy_id)
+    policy.check_still_needed(action, incident)
+    incident = correct_before_change(incident, requested_by)
     policy.check_freeze(incident)
     for old in backend.list_approvals(service=service):
         if policy.covers(old, action, service, deploy_id, replicas, incident_id):
@@ -306,6 +329,8 @@ def check_production_change(action: str, service: str, requested_by: str, approv
     policy.check_requester(requested_by)
     incident = policy.check_incident(incident_id)
     policy.check_change_makes_sense(action, service, deploy_id)
+    policy.check_still_needed(action, incident)
+    incident = correct_before_change(incident, requested_by)
     policy.check_freeze(incident)
     return policy.check_approval(approval_id, action, service, deploy_id, replicas, incident_id)
 
