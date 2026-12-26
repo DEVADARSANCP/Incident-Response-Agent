@@ -6,8 +6,8 @@ through its own MCP server, without making things worse.
 > Veldra is a fictional retailer created for the GenAI Nexus Segment 2 capstone. All people,
 > services and numbers come from the course data pack.
 
-**Status:** the MCP server and its policy checks are done and tested. The agent, the chat and
-the evaluation come next.
+**Status:** the MCP server and the agent work, and the agent scores 50 / 50 on the 10 sample tasks.
+Its own test set, evaluation and experiments come next.
 
 ## Setup
 
@@ -20,12 +20,38 @@ source .venv/bin/activate         # macOS / Linux
 pip install -r requirements.txt
 ```
 
+Copy `.env.example` to `.env` and paste your Gemini API key after `GEMINI_API_KEY=` (git-ignored).
+
 Unzip `veldra_ops_pack.zip` and name the folder `data` (git-ignored), so that
 `data/backend.py` and `data/ops.db` exist.
 
+## Usage
+
 ```bash
-python -m pytest                  # offline tests: no API key, no model
+python chat.py --user E1063                   # chat as the engineer on call (--debug shows tool results)
+python data/score.py                          # run and score the 10 sample tasks
+python data/score.py --prepare S03            # set up one sample scenario, then chat with it
+python run_tasks.py <tasks.json> <results.json>
+python -m pytest                              # offline tests: no API key, no model
 ```
+
+## The agent: `agent/`
+
+| File | Job |
+|---|---|
+| `core.py` | `respond(session_id, user, text)`: the think, act, observe loop and the conversation memory |
+| `intent.py` | Checks that the person really asked for a change |
+| `prompts.py` | How to investigate and report. No facts about any incident |
+| `mcp_client.py` | One stdio connection to the MCP server |
+| `llm.py`, `config.py` | Gemini client with retries; model and limits |
+
+- **No framework.** The loop is plain Python, so every step can be read and tested.
+- **A question never leads to a change.** The first time the model tries a change, a separate model call reads
+  only the conversation, not the logs or tool results, and decides whether the person asked for one. Added after
+  the agent restarted payments when it was only asked "What's going on?".
+- **Limits in code:** model calls and tokens per message. When one is reached, or something fails, the agent says
+  what it already did and hands over to a person.
+- **The Gemini key never reaches the MCP server**, which gets only the paths and time it needs.
 
 ## The MCP server: `server/`
 
