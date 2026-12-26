@@ -6,8 +6,8 @@ through its own MCP server, without making things worse.
 > Veldra is a fictional retailer created for the GenAI Nexus Segment 2 capstone. All people,
 > services and numbers come from the course data pack.
 
-**Status:** the MCP server and the agent work, and the agent scores 50 / 50 on the 10 sample tasks.
-Its own test set, evaluation and experiments come next.
+**Status:** 50 / 50 on the 10 sample tasks (before the latest changes) and 49.7 / 50 on its own test set of 15
+scenarios. Still to come: a full rerun of both sets, the design document and the final README.
 
 ## Setup
 
@@ -34,6 +34,19 @@ python data/score.py --prepare S03            # set up one sample scenario, then
 python run_tasks.py <tasks.json> <results.json>
 python -m pytest                              # offline tests: no API key, no model
 ```
+
+## Evaluation: `eval/`
+
+```
+python eval/evaluate.py                                        # own test set, with the LLM judge
+python eval/evaluate.py --tasks data/tasks/sample_tasks.json   # the pack's samples
+python eval/evaluate.py --only T04,T09 --repeat 3 --label my-change
+```
+
+- `test_set.json`: 15 scenarios the samples don't cover, such as a rejected approval, a traffic surge, a certificate
+  rotation, a card provider outage and an approval for the wrong deployment. Written by `build_test_set.py`.
+- `evaluate.py` scores with the pack's own `score.py` code and adds an LLM judge, cost and speed. Reports go to `reports/`.
+- [`experiments.md`](eval/experiments.md): every change, with numbers before and after.
 
 ## The agent: `agent/`
 
