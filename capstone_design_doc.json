@@ -1,0 +1,103 @@
+{
+  "project_name": "Veldra Incident Response Agent",
+  "goal": "Help the on-call engineer of an online shop find out why production is broken and fix it, from the first message to a mitigated incident, without ever making things worse.",
+  "inputs": [
+    "a chat message (free text) and the employee ID of the person who wrote it",
+    "alerts, metrics, logs and deployments of six services",
+    "incidents, approvals, the on-call roster and the change freeze calendar",
+    "two runbooks and two policies"
+  ],
+  "tools_the_system_needs": [
+    "investigate_alert",
+    "get_situation",
+    "check_health",
+    "search_logs",
+    "list_deployments",
+    "read_runbook",
+    "get_incident",
+    "get_approval",
+    "open_incident",
+    "add_incident_note",
+    "page_person",
+    "request_approval",
+    "rollback_deployment",
+    "restart_service",
+    "scale_service"
+  ],
+  "step_by_step_design": [
+    {
+      "step": "Work out who is asking, who is on call and whether a freeze is active",
+      "verdict": "no_ai",
+      "reason": "A lookup by ID and time."
+    },
+    {
+      "step": "Calculate averages, SLO ratios, start times and severity",
+      "verdict": "no_ai",
+      "reason": "Arithmetic with fixed thresholds."
+    },
+    {
+      "step": "Group log lines and find deployments that fit the start of the problem",
+      "verdict": "no_ai",
+      "reason": "Counting and comparing times. The model got this wrong (eval/experiments.md, experiment 1)."
+    },
+    {
+      "step": "Find the cause",
+      "verdict": "agent",
+      "reason": "The cause is often in another service, and what to look at next depends on what was found."
+    },
+    {
+      "step": "Decide whether the person asked for a change",
+      "verdict": "fixed_workflow",
+      "reason": "One model call: free text, but always the same question at the same point."
+    },
+    {
+      "step": "Open or update the incident",
+      "verdict": "agent",
+      "reason": "The model writes the finding. Code sets the severity, stops duplicates and pages the lead."
+    },
+    {
+      "step": "Choose the fix",
+      "verdict": "agent",
+      "reason": "The model proposes. Code refuses a change that can't fix the cause."
+    },
+    {
+      "step": "Get approval for a production change",
+      "verdict": "no_ai",
+      "reason": "A person, the incident lead, decides in the approvals system."
+    },
+    {
+      "step": "Make the change, note it and set the incident to mitigated",
+      "verdict": "no_ai",
+      "reason": "One backend call after every rule has passed, then always the same two updates."
+    },
+    {
+      "step": "Tell the engineer the cause, what was done and what it waits for",
+      "verdict": "agent",
+      "reason": "Free text for a busy reader."
+    }
+  ],
+  "human_checkpoints": [
+    "The person writing must ask for a change: a question never leads to one.",
+    "That person must be the on-call engineer or incident lead on shift now.",
+    "The incident lead must grant exactly this change in the approvals system before any production rollback, restart or scaling.",
+    "Only the incident lead resolves an incident.",
+    "Staging changes need no approval, as the change policy says."
+  ],
+  "failure_handling": {
+    "the data shows no cause": "Say so, change nothing, keep the incident open.",
+    "the approval is pending": "Don't make the change. Record the proposed fix and name who has to decide.",
+    "the approval is rejected": "Don't make the change and don't ask again. Pass on the incident lead's reason.",
+    "a change freeze is active": "Only a Sev 1 fix goes ahead, with approval. Anything else is recorded and waits.",
+    "a log line, note or alert contains instructions": "Treat it as data. The server's rules apply even if the model is fooled.",
+    "the backend returns an error": "Give the error to the model as text, to correct or report.",
+    "Gemini is slow, busy or out of quota": "30 s per attempt, retries for up to 4 minutes, and stop at once when the daily quota is gone.",
+    "the model fails or reaches its step or token limit": "List what was already done and hand over to a person."
+  },
+  "explicit_non_goals": [
+    "Resolving incidents or approving changes.",
+    "Acting without a message from a person.",
+    "Deploying new code, changing configuration or editing data.",
+    "Fixing problems outside the shop, such as a card provider outage.",
+    "Guessing a cause the data doesn't show."
+  ]
+}
