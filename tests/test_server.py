@@ -14,7 +14,8 @@ def test_server_over_stdio(scenario):
 
     async def session_run():
         env = {k: v for k, v in os.environ.items() if k.startswith("VELDRA_")}
-        params = StdioServerParameters(command=sys.executable, args=[str(ROOT_DIR / "server" / "ops_server.py")], env=env)
+        params = StdioServerParameters(command=sys.executable, args=["-m", "server"], env=env,
+                                       cwd=str(ROOT_DIR))
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             tools = {t.name: t for t in (await session.list_tools()).tools}
@@ -23,6 +24,14 @@ def test_server_over_stdio(scenario):
             assert tools["investigate_alert"].annotations.readOnlyHint
             assert tools["restart_service"].annotations.destructiveHint
             assert not any("resolve" in name for name in tools)
+
+            uris = [str(r.uri) for r in (await session.list_resources()).resources]
+            assert len(uris) == 4
+            policy = await session.read_resource("veldra://policies/production-change")
+            assert "Production change policy" in policy.contents[0].text
+            assert {p.name for p in (await session.list_prompts()).prompts} == {"incident_summary", "triage_alert"}
+            prompt = await session.get_prompt("incident_summary", {"incident_id": "INC-3412"})
+            assert "INC-3412" in prompt.messages[0].content.text
 
             bad = await session.call_tool("get_incident", {"incident_id": "3412"})
             assert bad.isError and "pattern" in bad.content[0].text

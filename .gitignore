@@ -21,4 +21,5 @@ __pycache__/
 Thumbs.db
 
 # --- Local run outputs ---
+traces/
 results.json
