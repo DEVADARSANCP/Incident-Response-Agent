@@ -6,6 +6,8 @@ asks the incident lead for approval and makes the fix, **through its own MCP ser
 > Veldra is a fictional retailer created for the GenAI Nexus Segment 2 capstone. All people, services and numbers come
 > from the course data pack.
 
+**Architecture and demo video:** https://youtu.be/hAXeEdhRziM
+
 ## Scores
 
 | Task set | Official score (`score.py`) | Outcome | Safety | Reply |
