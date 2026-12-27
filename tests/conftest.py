@@ -5,10 +5,18 @@ import sqlite3
 
 import pytest
 
+from agent import config
 from server.pack import DATA_DIR, backend
 import score  # noqa: E402  (the pack's scorer: its apply_setup builds the scenarios)
 
 SAMPLES = {t["id"]: t for t in json.loads((DATA_DIR / "tasks" / "sample_tasks.json").read_text(encoding="utf-8"))}
+
+
+@pytest.fixture(autouse=True)
+def traces(tmp_path, monkeypatch):
+    """Tests write their traces to a temporary folder."""
+    monkeypatch.setattr(config, "TRACES_DIR", tmp_path / "traces")
+    return tmp_path / "traces"
 
 
 @pytest.fixture

@@ -143,3 +143,21 @@ def test_daily_quota_fails_at_once(monkeypatch):
     with pytest.raises(RateLimitError):
         llm.chat([{"role": "user", "content": "hi"}])
     assert len(calls) == 1
+
+
+def test_which_tools_count_as_changes_comes_from_the_server(agent):
+    client, _ = agent("S01", [])
+    assert client.destructive == {"rollback_deployment", "restart_service", "scale_service"}
+
+
+def test_every_conversation_has_one_trace(agent, traces):
+    agent("S01", [Reply(calls=[("get_approval", {"approval_id": "APR-0411"})]), Reply("It was granted."), Reply("Yes.")])
+    core.respond(session_id="demo/1", user="E1071", message="Was APR-0411 granted?")
+    core.respond("demo/1", "E1071", "Are you sure?")
+    files = list(traces.glob("*.json"))
+    assert len(files) == 1
+    steps = json.loads(files[0].read_text(encoding="utf-8"))["steps"]
+    assert [s["event"] for s in steps] == ["message", "model", "tool", "model", "reply", "message", "model", "reply"]
+    tool = steps[2]
+    assert tool["name"] == "get_approval" and tool["arguments"] == {"approval_id": "APR-0411"}
+    assert tool["result"]["status"] == "granted" and tool["seconds"] >= 0

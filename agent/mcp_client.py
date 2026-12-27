@@ -30,12 +30,14 @@ class OpsClient:
         if not self._ready.wait(START_TIMEOUT) or self._error:
             raise RuntimeError(f"The MCP server did not start: {self._error or 'timed out'}")
         self.takes_user = {t.name for t in self._tools if HOST_FILLED in t.inputSchema.get("properties", {})}
+        # The server says which tools can change a service, so the agent keeps no list of its own.
+        self.destructive = {t.name for t in self._tools if t.annotations and t.annotations.destructiveHint}
         atexit.register(self.close)
 
     async def _serve(self):
         # The server gets only what it needs: the VELDRA_ paths and time, never the Gemini key.
         env = {k: v for k, v in os.environ.items() if k.startswith("VELDRA_")}
-        params = StdioServerParameters(command=sys.executable, args=[str(config.SERVER_SCRIPT)], env=env,
+        params = StdioServerParameters(command=sys.executable, args=["-m", config.SERVER_MODULE], env=env,
                                        cwd=str(config.ROOT_DIR))
         self._stop = asyncio.Event()
         try:

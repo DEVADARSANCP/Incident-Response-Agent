@@ -8,7 +8,7 @@ import json
 
 from agent import llm
 
-CHANGE_TOOLS = {"request_approval", "rollback_deployment", "restart_service", "scale_service"}
+FIRST_STEP_OF_A_CHANGE = "request_approval"      # not destructive itself, but nobody should be asked for nothing
 
 NOT_REQUESTED = (
     "NOT REQUESTED: the person has not asked for a change, so nothing was done. Make sure the incident records the "

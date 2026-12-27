@@ -5,7 +5,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-SERVER_SCRIPT = ROOT_DIR / "server" / "ops_server.py"
+SERVER_MODULE = "server"           # python -m server
+TRACES_DIR = ROOT_DIR / "traces"   # one JSON file per conversation, git-ignored
 
 # --- Gemini, called through its OpenAI-compatible endpoint ---
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"

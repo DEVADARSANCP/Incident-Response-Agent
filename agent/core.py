@@ -1,4 +1,4 @@
-"""The agent: respond(session_id, user, text) -> reply.
+"""The agent: respond(session_id, user, message) -> reply.
 
     think:   ask the model what to do next, given everything so far
     act:     if it asked for tools, run them on the MCP server
@@ -11,11 +11,12 @@ import json
 import time
 from functools import lru_cache
 
-from agent import config, intent, llm
+from agent import config, intent, llm, trace
 from agent.mcp_client import OpsClient
 from agent.prompts import SYSTEM
 
 _sessions: dict[str, list] = {}
+_session = ""                    # the conversation being answered now, for its trace
 _listeners = []                  # functions called with (event, data): chat.py and run_tasks.py print them
 
 
@@ -26,6 +27,7 @@ def on_event(listener) -> None:
 def _emit(event: str, **data) -> None:
     for listener in _listeners:
         listener(event, data)
+    trace.record(_session, event, **data)
 
 
 @lru_cache(maxsize=1)
@@ -45,11 +47,12 @@ def _run_tool(client: OpsClient, call, user: str, messages: list, checked: dict)
             raise ValueError
     except ValueError:
         return "The arguments were not a JSON object. Send them again."
-    if name in intent.CHANGE_TOOLS:
+    if name in client.destructive or name == intent.FIRST_STEP_OF_A_CHANGE:
         if "asked" not in checked:                     # once per message, and only when a change is tried
             checked["asked"] = intent.change_requested(messages, _retry)
             _emit("intent", change_requested=checked["asked"])
         if not checked["asked"]:
+            _emit("not_requested", name=name, arguments=arguments)
             return intent.NOT_REQUESTED
     started = time.time()
     text, is_error = client.call(name, arguments, user)
@@ -96,10 +99,23 @@ def _hand_over(messages: list, why: str) -> str:
     return reply
 
 
-def respond(session_id: str, user: str, text: str) -> str:
+def respond(session_id: str, user: str, message: str) -> str:
     """Answer one message from `user` (an employee ID). Always returns a reply, even when something fails."""
-    messages = _sessions.setdefault(session_id, [{"role": "system", "content": SYSTEM}])
-    messages.append({"role": "user", "content": f"[Message from employee {user}]\n{text}"})
+    global _session
+    _session = session_id
+    if session_id not in _sessions:
+        _sessions[session_id] = [{"role": "system", "content": SYSTEM}]
+        trace.start(session_id)
+    messages = _sessions[session_id]
+    messages.append({"role": "user", "content": f"[Message from employee {user}]\n{message}"})
+    trace.record(session_id, "message", user=user, text=message)
+    started = time.time()
+    reply = _answer(messages, user)
+    trace.record(session_id, "reply", text=reply, seconds=time.time() - started)
+    return reply
+
+
+def _answer(messages: list, user: str) -> str:
     try:
         return _ask(messages, get_client(), user)
     except Exception as error:  # noqa: BLE001 - the person must always get an honest reply
