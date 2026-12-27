@@ -49,6 +49,8 @@ One agent is enough. Each case is one conversation about one problem, and a seco
 | Record | `open_incident`, `add_incident_note`, `page_person`, `request_approval` |
 | Change | `rollback_deployment`, `restart_service`, `scale_service` |
 
+The two policies and two runbooks are also resources, and `incident_summary` and `triage_alert` are prompts, for any MCP client.
+
 There is deliberately **no tool** to resolve an incident, decide an approval or run a free query.
 
 ## Where a person has to say yes
@@ -75,6 +77,8 @@ Staging needs none of these, as the change policy says.
 | The backend returns an error | It goes back to the model as text, to correct or report |
 | Gemini is slow or busy | 30 s limit per attempt, then retries for up to 4 minutes. If the daily quota is gone it stops at once |
 | The model fails, or loops | Limits on steps and tokens. The reply says what was already done and hands over to a person |
+
+Every conversation writes a trace file with each step, so a wrong decision can be found afterwards.
 
 ## What it deliberately doesn't do
 

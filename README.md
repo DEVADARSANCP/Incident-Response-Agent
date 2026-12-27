@@ -53,7 +53,12 @@ python chat.py --user E1063                         # chat as the engineer on ca
 python run_tasks.py <tasks.json> <results.json>     # answer a tasks file
 python data/score.py                                # run and score the 10 sample tasks
 python eval/evaluate.py                             # run and score our own 15 tasks, with the judge
-python -m pytest                                    # 84 offline tests: no API key, no model
+python -m pytest                                    # 86 offline tests: no API key, no model
+```
+
+```bash
+python -m server                                    # the MCP server alone, over stdio (the agent starts it by itself)
+npx @modelcontextprotocol/inspector python -m server     # look at it in the MCP Inspector (needs Node.js)
 ```
 
 In the chat, `/user E1071` changes who is writing and `/new` starts a new conversation.
@@ -66,7 +71,7 @@ In the chat, `/user E1071` changes who is writing and `/new` starts a new conver
 flowchart TB
     ENG(["Engineer<br/>chat.py / run_tasks.py"])
 
-    subgraph AGENT["agent/ : respond(session_id, user, text)"]
+    subgraph AGENT["agent/ : respond(session_id, user, message)"]
         direction LR
         LOOP["core.py<br/>think, act, observe<br/>max 14 steps"]
         INTENT{"intent.py<br/>did the person ask<br/>for a change?"}
@@ -77,9 +82,9 @@ flowchart TB
         LOOP -->|other tools| CLIENT
     end
 
-    subgraph SERVER["server/ : our MCP server, 15 tools over stdio"]
+    subgraph SERVER["server/ : our MCP server over stdio"]
         direction LR
-        TOOLS["ops_server.py<br/>8 read, 4 record, 3 change"]
+        TOOLS["ops_server.py<br/>15 tools: 8 read, 4 record, 3 change<br/>4 resources, 2 prompts"]
         EVID["evidence.py<br/>severity, timing,<br/>cause evidence"]
         POL{"policy.py<br/>who, incident, freeze,<br/>approval, right fix?"}
         TOOLS --> EVID
@@ -118,6 +123,11 @@ flowchart TB
 - **The model can't choose who it acts for.** `requested_by` is hidden from it and filled in from the chat session.
 - **Limits in code** on steps and tokens. When one is reached, or something fails, the agent lists what it already did and
   hands over to a person.
+- **The server decides what counts as a change.** The agent reads the tool list, and which tools are destructive, from the
+  server. It has no tool schemas of its own and never imports `backend.py`.
+- **Every conversation writes a trace** to `traces/`: each message, model call, tool call with its arguments, result and
+  time, and the reply. Two examples are in [`eval/sample_traces/`](eval/sample_traces/): a question that changed nothing
+  followed by a fix, and a refusal during the freeze.
 - **The prompt holds no facts** about any incident, only how to work and report.
 
 ### The MCP server: `server/`
@@ -127,6 +137,9 @@ flowchart TB
 - **Code does the arithmetic.** Averages, SLO ratios, start times and severity are never left to the model.
 - **Code says what points to a cause,** or that nothing does, so the model doesn't blame an innocent deployment.
 - **Every production change is checked first,** whatever the model says. A refusal explains what to do instead.
+- **Resources and prompts.** The two policies and two runbooks are resources (`veldra://policies/severity` and so on). The
+  prompts `incident_summary` and `triage_alert` can be picked in any MCP client.
+- **Log text is limited:** lines are grouped by pattern, at most 25 patterns of 300 characters.
 - **Some things have no tool at all.** Nothing can resolve an incident or approve a change.
 
 ### How each hard case is handled
@@ -175,10 +188,12 @@ agent/
   core.py              respond(): the loop, the conversation memory and the hand-over
   intent.py            did the person ask for a change?
   prompts.py           how to investigate and report (no facts)
+  trace.py             one JSON trace file per conversation
   mcp_client.py        one stdio connection to the MCP server
   llm.py, config.py    Gemini client with retries; model and limits
 server/
-  ops_server.py        the 15 tools
+  __main__.py          python -m server
+  ops_server.py        the tools, resources and prompts
   policy.py            the change and incident policies as code
   evidence.py          health, severity, timing, log patterns, cause evidence
   pack.py              finds the data pack and imports its backend
@@ -188,6 +203,7 @@ eval/
   evaluate.py          runs a task set and writes a report
   metrics.py, judge.py cost and pass rates; the LLM judge
   experiments.md       every change, with before and after numbers
+  sample_traces/       two traces: a fix and a refusal
   reports/             JSON report of every evaluation run
 tests/                 offline tests: policy, evidence, server, agent loop, test scenarios
 DESIGN.md              the design, also as capstone_design_doc.json in the course's template
